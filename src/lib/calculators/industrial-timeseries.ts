@@ -73,7 +73,13 @@ export type IndustrialTimeseriesEconomics = {
   gridImportBeforeKwh: number;
   gridImportAfterKwh: number;
   avoidedGridImportKwh: number;
+  /** Vältimatu võrguost (otse PV + aku tühjenemine) × sammu ostuhind. */
   selfConsumptionValueEur: number;
+  /**
+   * Aku laetuse muutus perioodi jooksul (lõpp − algus, AC-poolel) × perioodi keskmine ostuhind.
+   * Negatiivne, kui periood kasutas ära algse laetuse; nii ei teki "tasuta" energiat.
+   */
+  batteryStorageChangeValueEur: number;
   exportRevenueEur: number;
   demandChargeSavingsEur: number;
   periodImpactEur: number;
@@ -250,18 +256,33 @@ export function computeTimeseriesEconomics(args: {
   demandChargeEurPerKwMonth: number;
   approxBatteryCycles: number;
   priceMode: "flat_average" | "step_series";
+  /** Aku algne ja lõplik laetus (kWh, salvestatud energia) ning ühesuunaline kasutegur. */
+  initialSocKwh?: number;
+  finalSocKwh?: number;
+  oneWayEfficiency?: number;
 }): IndustrialTimeseriesEconomics {
   const gridImportBeforeKwh = Math.max(args.consumptionKwh, 0);
   const gridImportAfterKwh = Math.max(args.gridImportKwh, 0);
   const avoidedGridImportKwh = Math.max(gridImportBeforeKwh - gridImportAfterKwh, 0);
 
+  // Väärtustame tegelikult välditud võrguostu selle sammu hinnaga, mil ost ära jääb
+  // (otse PV + aku tühjenemine). Aku kaod ja laadimisaja hind ei mõjuta tulemust valesti.
   let selfConsumptionValueEur = 0;
   let exportRevenueEur = 0;
+  let priceWeightedSum = 0;
+  let durationSum = 0;
   for (const step of args.steps) {
-    const onSitePvKwh = Math.max(step.pvProductionKwh - step.gridExportKwh, 0);
-    selfConsumptionValueEur += (onSitePvKwh / 1000) * step.buyPriceEurPerMwh;
+    const avoidedImportKwh = Math.max(step.consumptionKwh - step.gridImportKwh, 0);
+    selfConsumptionValueEur += (avoidedImportKwh / 1000) * step.buyPriceEurPerMwh;
     exportRevenueEur += (step.gridExportKwh / 1000) * step.exportPriceEurPerMwh;
+    priceWeightedSum += step.buyPriceEurPerMwh * step.durationHours;
+    durationSum += step.durationHours;
   }
+
+  const averageBuyEurPerMwh = durationSum > 0 ? priceWeightedSum / durationSum : 0;
+  const eta = args.oneWayEfficiency != null && Number.isFinite(args.oneWayEfficiency) ? args.oneWayEfficiency : 1;
+  const socChangeKwh = (args.finalSocKwh ?? 0) - (args.initialSocKwh ?? 0);
+  const batteryStorageChangeValueEur = ((socChangeKwh * eta) / 1000) * averageBuyEurPerMwh;
 
   const peakReductionKw = Math.max(args.peakLoadBeforeKw - args.peakLoadAfterKw, 0);
   const monthsInPeriod = args.coveredHours > 0 ? (args.coveredHours / HOURS_PER_YEAR) * 12 : 0;
@@ -270,7 +291,8 @@ export function computeTimeseriesEconomics(args: {
       ? peakReductionKw * finiteNonNegative(args.demandChargeEurPerKwMonth) * monthsInPeriod
       : 0;
 
-  const periodImpactEur = selfConsumptionValueEur + exportRevenueEur + demandChargeSavingsEur;
+  const periodImpactEur =
+    selfConsumptionValueEur + exportRevenueEur + demandChargeSavingsEur + batteryStorageChangeValueEur;
   const scaleFactorToYear = args.coveredHours > 0 ? HOURS_PER_YEAR / args.coveredHours : 0;
   const isFullYearEstimate = args.coveredHours >= HOURS_PER_YEAR * FULL_YEAR_COVERAGE_RATIO;
   const annualizedImpactEur = periodImpactEur * scaleFactorToYear;
@@ -284,6 +306,7 @@ export function computeTimeseriesEconomics(args: {
     gridImportAfterKwh,
     avoidedGridImportKwh,
     selfConsumptionValueEur,
+    batteryStorageChangeValueEur,
     exportRevenueEur,
     demandChargeSavingsEur,
     periodImpactEur,
@@ -349,6 +372,7 @@ export function simulateIndustrialTimeseries(raw: IndustrialTimeseriesInput): In
 
   let soc = usableBatteryCapacityKwh * 0.5;
   if (usableBatteryCapacityKwh <= 0) soc = 0;
+  const initialSocKwh = soc;
 
   const steps: IndustrialTimeseriesStep[] = [];
   let peakLoadAfterKw = 0;
@@ -463,6 +487,9 @@ export function simulateIndustrialTimeseries(raw: IndustrialTimeseriesInput): In
     demandChargeEurPerKwMonth,
     approxBatteryCycles,
     priceMode,
+    initialSocKwh,
+    finalSocKwh: soc,
+    oneWayEfficiency: oneWayEta,
   });
 
   const first = sorted[0]!;
@@ -504,6 +531,7 @@ export function simulateIndustrialTimeseries(raw: IndustrialTimeseriesInput): In
       priceMode === "flat_average"
         ? `Majandusvaade kasutab keskmisi hindu (ost ${flatBuy} €/MWh, müük ${flatExport} €/MWh). Börsihinna optimeerimist ei ole.`
         : "Majandusvaade kasutab sammude kaupa antud hinnaseeriat (börsihinna valmisolek).",
+      "Omatarbe väärtus = välditud võrguost (otse PV + aku) × selle sammu ostuhind; aku algse (50%) ja lõpliku laetuse vahe arvestatakse perioodi keskmise hinnaga.",
       "See on lihtsustatud simulatsioon, mitte täisoptimeerija ega Elering/Nord Pool ühendus.",
     ],
   };

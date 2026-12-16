@@ -88,6 +88,22 @@ describe("unit conversions", () => {
   });
 });
 
+describe("solar calculator percent inputs (K1 regression)", () => {
+  it("treats degradation 0.6 as 0.6 %/a, not 60 %/a", () => {
+    const result = calculateComparison(baseSolarInput({ annualPriceGrowthPercent: 0, discountRatePercent: 0 }));
+    const [y1, y2] = result.selected.cashflowByYear;
+    // Year 2 production = 99.4 % of year 1 → benefit drops only slightly.
+    expect(y2!).toBeGreaterThan(y1! * 0.98);
+    expect(y2!).toBeLessThan(y1!);
+  });
+
+  it("treats shading 1 as 1 %, not 100 %", () => {
+    const none = calculateComparison(baseSolarInput({ shadingPercent: 0 }));
+    const onePct = calculateComparison(baseSolarInput({ shadingPercent: 1 }));
+    expect(onePct.selected.annualProductionKwh).toBeCloseTo(none.selected.annualProductionKwh * 0.99, 6);
+  });
+});
+
 describe("solar calculator sanity", () => {
   it("core solar formulas follow the requested equations", () => {
     const core = calculateSolarCoreFormulas({

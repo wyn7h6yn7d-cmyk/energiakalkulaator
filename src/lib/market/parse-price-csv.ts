@@ -1,4 +1,5 @@
 import { parseLocaleNumber } from "../units";
+import { parseCsvTimestampToTallinn } from "../time/tallinn";
 
 /**
  * Tööstusmooduli v0.8 hinnaseeria CSV parser.
@@ -12,7 +13,7 @@ export type PriceCsvRow = {
   day: number;
   hour: number;
   minute: number;
-  /** Naive UTC millisekundid (CSV kellaaeg ilma ajavööndi teisenduseta). */
+  /** Naiivne kohalik aeg: Tallinna seinakell kujul Date.UTC (vt lib/time/tallinn.ts). */
   timestampMs: number;
   buyPriceEurPerMwh: number;
   exportPriceEurPerMwh: number;
@@ -40,8 +41,6 @@ const EXPORT_HEADERS = new Set([
   "sell_price_eur_mwh",
 ]);
 
-const ISO_NAIVE =
-  /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
 
 function normalizeHeader(value: string): string {
   return value
@@ -89,27 +88,8 @@ export function splitPriceCsvLine(line: string, delimiter: string): string[] {
 }
 
 function parseNaiveTimestamp(raw: string): Omit<PriceCsvRow, "buyPriceEurPerMwh" | "exportPriceEurPerMwh" | "timestampRaw"> | null {
-  const value = raw.trim().replace(/^\uFEFF/, "");
-  if (!value) return null;
-  const match = value.match(ISO_NAIVE);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = match[4] != null ? Number(match[4]) : 0;
-  const minute = match[5] != null ? Number(match[5]) : 0;
-  const second = match[6] != null ? Number(match[6]) : 0;
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
-    return null;
-  }
-  return {
-    year,
-    month,
-    day,
-    hour,
-    minute,
-    timestampMs: Date.UTC(year, month - 1, day, hour, minute, second),
-  };
+  // Ajavööndita aeg = Eesti kohalik aeg; "Z"/"+hh:mm" teisendatakse Tallinna ajaks.
+  return parseCsvTimestampToTallinn(raw);
 }
 
 function pad2(value: number): string {

@@ -61,14 +61,43 @@ describe("industrial timeseries economics v0.7", () => {
     expect(withPv.economics.avoidedGridImportKwh).toBeGreaterThan(0);
   });
 
-  it("values on-site PV at the buy price", () => {
+  it("values avoided grid import (direct PV + battery discharge) at the buy price", () => {
     const result = simulateIndustrialTimeseries({
       ...baseConfig,
       buyPriceEurPerMwh: 120,
       rows: twoDayProfile(),
     });
+    const avoidedKwh = result.consumptionKwh - result.gridImportKwh;
+    expect(result.economics.selfConsumptionValueEur).toBeCloseTo((avoidedKwh / 1000) * 120, 6);
+    // Avoided import = direct PV + battery discharge (AC side).
+    expect(avoidedKwh).toBeCloseTo(result.directSelfConsumptionKwh + result.batteryDischargedToLoadKwh, 6);
+  });
+
+  it("does not count battery round-trip losses as savings (K5 regression)", () => {
+    const result = simulateIndustrialTimeseries({
+      ...baseConfig,
+      buyPriceEurPerMwh: 100,
+      rows: twoDayProfile(),
+    });
     const onSitePvKwh = Math.max(result.pvProductionKwh - result.gridExportKwh, 0);
-    expect(result.economics.selfConsumptionValueEur).toBeCloseTo((onSitePvKwh / 1000) * 120, 6);
+    expect(result.batteryChargedFromPvKwh).toBeGreaterThan(0);
+    // Old definition (PV − export) overstated value by the losses; new one must be lower.
+    expect(result.economics.selfConsumptionValueEur).toBeLessThan((onSitePvKwh / 1000) * 100);
+  });
+
+  it("charges the change in stored energy at the period average price", () => {
+    const result = simulateIndustrialTimeseries({
+      ...baseConfig,
+      pvPowerKw: 0,
+      pvSpecificYieldKwhPerKw: 0,
+      buyPriceEurPerMwh: 100,
+      rows: twoDayProfile(),
+    });
+    // No PV: battery only discharges its initial 50 % → stored-energy change is negative
+    // and cancels the value of that discharge (no "free" energy).
+    const e = result.economics;
+    expect(e.batteryStorageChangeValueEur).toBeLessThan(0);
+    expect(e.selfConsumptionValueEur + e.batteryStorageChangeValueEur).toBeCloseTo(0, 6);
   });
 
   it("values exported PV at the export price", () => {

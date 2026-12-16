@@ -8,6 +8,8 @@ Prioriteedi põhimõte: kõigepealt paranda vead, mis mõjutavad praegu näidata
 
 ## Etapp 0 — Parandused (enne igasugust uut funktsionaalsust)
 
+Seis 2026-12-16: 0.1–0.6 ja 0.8 tehtud (haru `fix/stage-0-calculations`), 0.7 ootab otsust, 0.9 osaliselt.
+
 | # | Mis | Tüüp | Maht | Kontroll |
 |---|---|---|---|---|
 | 0.1 | K1: `toRatio` asendada sisenditega, mille ühik on fikseeritud (%), päikesekalkulaatoris degradatsioon/varjutus/hinnakasv/diskonto | parandus | S | regressioonitest: d = 0,6 % → 2. a toodang = 99,4 % |
