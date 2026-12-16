@@ -43,7 +43,10 @@ import {
   type PriceCsvRow,
 } from "@/lib/market/parse-price-csv";
 import { matchPriceSeriesToConsumption } from "@/lib/market/match-price-series";
-import { eleringPointsToPriceRows } from "@/lib/market/elering-to-price-rows";
+import {
+  eleringPointsToPriceRows,
+  eleringRequestRangeForLocalPeriod,
+} from "@/lib/market/elering-to-price-rows";
 import type { MarketPriceSeries } from "@/lib/elering";
 import {
   DEMO_CONSUMPTION_FILENAME,
@@ -494,8 +497,10 @@ export function IndustrialPvBatteryPage() {
       setEleringLoading(true);
       setEleringNote(null);
       try {
-        const start = new Date(csvSummary.periodStartMs).toISOString();
-        const end = new Date(csvSummary.periodEndMs + 60 * 60 * 1000).toISOString();
+        const { startIso: start, endIso: end } = eleringRequestRangeForLocalPeriod(
+          csvSummary.periodStartMs,
+          csvSummary.periodEndMs,
+        );
         const res = await fetch(
           `/api/elering/nps?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&area=ee`,
         );

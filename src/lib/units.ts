@@ -1,9 +1,19 @@
 export const clamp = (value: number, min: number, max: number): number =>
   Math.min(Math.max(value, min), max);
 
+/**
+ * @deprecated Heuristic: values ≤ 1 are treated as ratios, values > 1 as percent
+ * (e.g. 0.6 % → 0.6 = 60 %). Use `percentToRatio` for inputs whose unit is %.
+ */
 export const toRatio = (value: number): number => {
   if (!Number.isFinite(value)) return 0;
   return value <= 1 ? value : value / 100;
+};
+
+/** Converts a value whose unit is percent (%) to a ratio: 0.6 % → 0.006. Non-finite → 0. */
+export const percentToRatio = (percent: number): number => {
+  if (!Number.isFinite(percent)) return 0;
+  return percent / 100;
 };
 
 export const normalizeEurPerKwh = (value: number): number => {

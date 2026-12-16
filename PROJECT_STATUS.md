@@ -2,6 +2,8 @@
 
 **Auditi kuupäev:** 2026-12-16
 **Auditeeritud versioon:** GitHub `wyn7h6yn7d-cmyk/energiakalkulaator`, haru `main`, commit `3d9d072` (2026-09-09, „Show how industrial buy and spot prices are chosen…“). 109 commiti alates 2026-03-27.
+**Uuendus 2026-12-16 (haru `fix/stage-0-calculations`):** K1, K2, K4, K5, K7 ja K10 on parandatud, vt §4 ja CHANGELOG.md. Lisatud CI. Testid 131/131, lint 25 viga.
+
 **Meetod:** koodi lugemine, testide/tüübikontrolli/buildi käivitamine, 6 eraldi kontrollarvutust (ajutised Vitest-skriptid, mida repositooriumi ei lisatud). Funktsionaalseid muudatusi ei tehtud.
 
 > Märkus: kui sinu arvutis on uuem kood, mida pole GitHubi lükatud, ei kajastu see siin.
@@ -33,7 +35,7 @@ Tähistus: ✅ olemas ja kontrollitud · ⚠️ olemas, aga piirangu või veaga 
 | 1 h / 15 min / ebaühtlane ajasamm | ✅ ⚠️ | Intervall tuvastatakse (`consumption-profile.ts`), samm = ajatemplite vahe. Andmeaugu korral saab eelmine rida augu pikkuse kestuseks (kontrollitud: 24 h) |
 | Keskmine elektrihind | ✅ | Vormi ostu- ja müügihind €/MWh |
 | Elektrihindade CSV-import | ✅ | `parse-price-csv.ts` + `match-price-series.ts` |
-| Eleringi Eesti hinnad | ⚠️ | Laetakse, aga **ajavööndi nihkega 2–3 h** (K2) ja negatiivsed hinnad visatakse välja (K4). Mõjutab ainult ajapõhise paneeli eurosid, mitte KPI-sid |
+| Eleringi Eesti hinnad | ✅ | Ajavöönd ja negatiivsed hinnad parandatud (K2, K4); 15-min hinnad keskmistatakse tunniks. Mõjutab ainult ajapõhise paneeli eurosid, mitte KPI-sid |
 | PV toodangu modelleerimine | ⚠️ | Aastane: kW × eritootlus (kasutaja sisend). Ajapõhine: **sünteetiline** päeva- ja kuukõver, mitte kiirguspõhine |
 | Aku maht, kasutegur, DoD | ✅ | Mõlemas mudelis |
 | Omatarbe suurendamise režiim | ✅ | Ahne reegel: lae ülejäägist, tühjenda puudujäägil |
@@ -83,25 +85,25 @@ Avaldamata harud: `feature/pdf-reports-polish` (2 commiti), `feature/pvgis-solar
 
 ### Kriitilised (mõjutavad kasutajale näidatavaid numbreid)
 
-**K1. Päikesejaama kalkulaator: degradatsioon 0,6 %/a arvestatakse 60 %/a.**
+**K1. ✅ PARANDATUD — Päikesejaama kalkulaator: degradatsioon 0,6 %/a arvestati 60 %/a.**
 `units.ts: toRatio(v) = v ≤ 1 ? v : v/100`. Vaikeväärtus `degradationPercent: 0.6` → 0,6 → toodang kahaneb igal aastal 60 %.
 Kontrollarvutus (testide vaikesisend): aastased rahavood 929 → 259 → −2 → −101 €, **NPV −15 110 €**; õige 0,006-ga 929 → 919 → 909 → 899 €, **NPV +2 438 €**. Sama klass: varjutus 1 % → 100 %, hinnakasv/diskonto ≤ 1 %. Tööstusmoodulit see ei mõjuta.
 
-**K2. Eleringi hinnad on tarbimise suhtes nihkes 2–3 tundi.**
+**K2. ✅ PARANDATUD — Eleringi hinnad olid tarbimise suhtes nihkes 2–3 tundi.**
 Tarbimise CSV on naiivne kohalik aeg, mis salvestatakse kui UTC (`Date.UTC`). Eleringi päringusse saadetakse see kui UTC ja vastus (UTC) teisendatakse `getUTCHours()`-ga. Kontroll: suveaja kohaliku kella 12:00 tarbimine sai kella **15:00** hinna (talvel +2 h). Mõjutab ajapõhise majanduse eurosid hinnaseeria režiimis „Elering EE“. Lisaks: 15-min hindade korral seotakse tunnipõhine tarbimine ainult täistunni veerandtunni hinnaga.
 
-**K3. Aastane mudel ja ajapõhine simulatsioon annavad peak shaving'u kohta vastuolulisi tulemusi.**
+**K3. ⏳ AVATUD (vajab otsust) — Aastane mudel ja ajapõhine simulatsioon annavad peak shaving'u kohta vastuolulisi tulemusi.**
 Ajapõhises mudelis laeb aku ainult PV ülejäägist. Kontroll (jaanuar, 200 kW baas + 600 kW tipp kell 10, aku 1000 kWh / 500 kW, PV 100 kW): tipp 600 → **579 kW**, aku tühi pärast esimest päeva. Sama sisendiga aastane mudel: 600 → **240 kW** ja võimsustasu sääst **28 080 €/a**. Pealkirja-KPI-d ja stsenaariumid kasutavad aastast mudelit.
 
 ### Olulised
 
-**K4.** Eleringi negatiivsed hinnad filtreeritakse välja (`price >= 0` ja `/api/nordpool`-is `> 0`) → negatiivse hinnaga tunnid saavad keskmise hinna; keskmine on kallutatud üles.
-**K5.** Ajapõhise majanduse omatarbe väärtus = (PV − eksport) × ostuhind **laadimise hetkel**. Aku kaod ja lõpp-SOC jäävad arvestamata ning spot-hinna korral hinnatakse akuenergiat vale tunni hinnaga. Kontroll (juuni, 30 p): 6 652 € vs vältimatu ost × hind 6 394 € (+4 %). Algne SOC = 50 % on „tasuta“ energia.
+**K4. ✅ PARANDATUD.** Eleringi negatiivsed hinnad filtreeritakse välja (`price >= 0` ja `/api/nordpool`-is `> 0`) → negatiivse hinnaga tunnid saavad keskmise hinna; keskmine on kallutatud üles.
+**K5. ✅ PARANDATUD.** Ajapõhise majanduse omatarbe väärtus = (PV − eksport) × ostuhind **laadimise hetkel**. Aku kaod ja lõpp-SOC jäävad arvestamata ning spot-hinna korral hinnatakse akuenergiat vale tunni hinnaga. Kontroll (juuni, 30 p): 6 652 € vs vältimatu ost × hind 6 394 € (+4 %). Algne SOC = 50 % on „tasuta“ energia.
 **K6.** Aastaks skaleerimine (`8760 / kaetud tunnid`) lühikese perioodi korral ignoreerib hooajalisust (demo = 7 päeva märtsis × 52).
-**K7.** Ajatempli ajavööndi järelliide (`Z`, `+02:00`) parseritakse, aga **ignoreeritakse**: `10:00Z` ja `10:00+02:00` annavad sama aja.
+**K7. ✅ PARANDATUD.** Ajatempli ajavööndi järelliide (`Z`, `+02:00`) parseritakse, aga **ignoreeritakse**: `10:00Z` ja `10:00+02:00` annavad sama aja.
 **K8.** Võimsustasu sääst = ühe aasta suurima tipu vähendus × €/kW/kuu × 12. Tegelik tariif arvestab tavaliselt kuu tippu; kas ja milline võimsustasu kliendile kehtib, tuleb tariifist kontrollida.
 **K9.** Võrgutasusid tööstusmoodul eraldi ei modelleeri; „ostuhind“ peab need ise sisaldama. `elektrilevi.ts` tariifid on 0.
-**K10.** `rules-of-hooks` lint-viga `mini-cashflow-chart.tsx` (tingimuslik `useState`/`useMemo`) — võimalik käitusaja viga.
+**K10. ✅ PARANDATUD.** `rules-of-hooks` lint-viga `mini-cashflow-chart.tsx` (tingimuslik `useState`/`useMemo`) — võimalik käitusaja viga.
 
 ### Väiksemad
 - Kodu-PV tundlikkusanalüüs skaleerib tulemust lineaarselt (±20 % mõju), mitte ei arvuta mudelit uuesti; „investeering ±10 %“ tagastab investeeringu, mitte tasuvuse.
@@ -124,8 +126,8 @@ Ajapõhises mudelis laeb aku ainult PV ülejäägist. Kontroll (jaanuar, 200 kW 
 | T7 | Stripe-kood ja `useProjectUnlock` (214 rida) väljalülitatud funktsiooni jaoks | Hooldus |
 | T8 | Duplikaat-abifunktsioonid (`clamp`, `finiteNonNegative`, `median`, `rowDurationHours`, `pad2`) mitmes failis | |
 | T9 | README pealkiri „EnergiaTasuvus“ / „wattwise“, `package.json` nimi `energia-tasuvus` — vananenud | |
-| T10 | Puudub CI (GitHub Actions) — testid/build käivitatakse käsitsi | |
-| T11 | Lint 27 viga | |
+| T10 | ✅ CI lisatud (`.github/workflows/ci.yml`: test, tsc, build; lint mitteblokeeriv) | |
+| T11 | Lint 25 viga (peamiselt `react/no-unescaped-entities`) | |
 | T12 | `docs/projekt-2/*` osaliselt vananenud (65 testi, „PDF puudub“) | |
 
 ---

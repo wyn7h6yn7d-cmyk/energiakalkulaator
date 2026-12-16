@@ -14,9 +14,9 @@ export function MiniCashflowChart({
   height?: number;
 }) {
   const values = cashflows.filter((v) => Number.isFinite(v));
-  if (values.length === 0) return null;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const isEmpty = values.length === 0;
+  const min = isEmpty ? 0 : Math.min(...values);
+  const max = isEmpty ? 0 : Math.max(...values);
   const span = Math.max(max - min, 1e-9);
   const isFlatSeries = Math.abs(max - min) < 1e-3;
   const [hover, setHover] = useState<number | null>(null);
@@ -35,6 +35,9 @@ export function MiniCashflowChart({
     }
     return out.length >= 2 ? out : [max];
   }, [isFlatSeries, max, min, span]);
+
+  // Hooks must run on every render (rules-of-hooks); bail out only after them.
+  if (isEmpty) return null;
 
   const barAreaStyle = { height } as const;
   const padBottom = 10;

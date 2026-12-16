@@ -1,6 +1,6 @@
 import { npv, irr, buildCumulative, paybackYears } from "./finance";
 import type { CalculatorInput, ComparisonResult, InterpretationKind, ScenarioResult } from "../../types/calculator";
-import { clamp, detectPriceUnit, normalizeEurPerKwh, toRatio } from "../units";
+import { clamp, detectPriceUnit, normalizeEurPerKwh, percentToRatio } from "../units";
 
 export type SolarAssumptions = {
   years: number;
@@ -151,7 +151,7 @@ const directionFactorMap: Record<CalculatorInput["panelDirection"], number> = {
 
 function computeScenario(input: CalculatorInput, withBattery: boolean): ScenarioResult {
   const directionFactor = directionFactorMap[input.panelDirection];
-  const shadingFactor = clamp(1 - toRatio(input.shadingPercent), 0, 1);
+  const shadingFactor = clamp(1 - percentToRatio(input.shadingPercent), 0, 1);
   const tiltPenalty = Math.min(Math.abs(input.tiltDeg - 35) * 0.0025, 0.18);
   const tiltFactor = clamp(1 - tiltPenalty, 0.82, 1.02);
   const directionAndTiltFactor = clamp(directionFactor * tiltFactor, 0.7, 1.02);
@@ -181,9 +181,9 @@ function computeScenario(input: CalculatorInput, withBattery: boolean): Scenario
     };
   }
 
-  const baseSelfConsumptionPercent = clamp(toRatio(input.selfConsumptionWithoutBatteryPercent) * 100, 0, 100);
+  const baseSelfConsumptionPercent = clamp(percentToRatio(input.selfConsumptionWithoutBatteryPercent) * 100, 0, 100);
   const batteryBoostPercent = withBattery
-    ? clamp(toRatio(input.selfConsumptionBoostWithBatteryPercent) * 100, 0, 100)
+    ? clamp(percentToRatio(input.selfConsumptionBoostWithBatteryPercent) * 100, 0, 100)
     : 0;
   const selfConsumptionPercent = clamp(baseSelfConsumptionPercent + batteryBoostPercent, 0, 100);
   const energyPrice = normalizeEurPerKwh(
@@ -216,8 +216,8 @@ function computeScenario(input: CalculatorInput, withBattery: boolean): Scenario
   let totalNetBenefitPeriodEur = 0;
   let production = annualProductionKwh;
   for (let year = 1; year <= input.periodYears; year += 1) {
-    const growth = (1 + toRatio(input.annualPriceGrowthPercent)) ** (year - 1);
-    const discount = (1 + toRatio(input.discountRatePercent)) ** year;
+    const growth = (1 + percentToRatio(input.annualPriceGrowthPercent)) ** (year - 1);
+    const discount = (1 + percentToRatio(input.discountRatePercent)) ** year;
     const yearlySelfConsumed = Math.min((production * selfConsumptionPercent) / 100, input.annualConsumptionKwh);
     const yearlyExported = Math.max(production - yearlySelfConsumed, 0);
     const yearlyBenefit =
@@ -228,7 +228,7 @@ function computeScenario(input: CalculatorInput, withBattery: boolean): Scenario
       discount;
     cashflowByYear.push(yearlyBenefit);
     totalNetBenefitPeriodEur += yearlyBenefit;
-    production *= 1 - toRatio(input.degradationPercent);
+    production *= 1 - percentToRatio(input.degradationPercent);
   }
 
   const selfConsumptionRatePercent = selfConsumptionPercent;
@@ -287,14 +287,14 @@ export function calculateSolarComparison(input: CalculatorInput): ComparisonResu
   let production = selected.annualProductionKwh;
   const selfRatio = clamp(selected.selfConsumptionRatePercent / 100, 0, 1);
   for (let year = 1; year <= input.periodYears; year += 1) {
-    const growth = (1 + toRatio(input.annualPriceGrowthPercent)) ** (year - 1);
+    const growth = (1 + percentToRatio(input.annualPriceGrowthPercent)) ** (year - 1);
     const benefitUndiscounted =
       production * selfRatio * effectiveEnergyPrice * growth +
       Math.max(production - production * selfRatio, 0) * normalizeEurPerKwh(input.sellBackPrice) * growth -
       input.annualMaintenanceEur -
       (year === input.inverterReplacementYear ? input.inverterReplacementCostEur : 0);
     totalRevenuePeriodEur += benefitUndiscounted;
-    production *= 1 - toRatio(input.degradationPercent);
+    production *= 1 - percentToRatio(input.degradationPercent);
   }
 
   const baseAnnualBenefit = selected.annualNetBenefitEur;

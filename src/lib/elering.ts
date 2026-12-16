@@ -109,7 +109,8 @@ export async function fetchEleringNpsSeries({
       if (!ts || eurPerKwh === null) return null;
       return { ts, price_eur_per_kwh: eurPerKwh };
     })
-    .filter((p): p is MarketPricePoint => p !== null && p.price_eur_per_kwh >= 0)
+    // Negatiivsed börsihinnad on reaalsed ja jäetakse alles.
+    .filter((p): p is MarketPricePoint => p !== null)
     .sort((a, b) => a.ts - b.ts);
 
   return {

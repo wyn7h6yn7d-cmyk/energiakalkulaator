@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     const eePrices = data?.data?.ee ?? [];
     const values = eePrices
       .map((item) => item.price / 1000)
-      .filter((price) => Number.isFinite(price) && price > 0);
+      .filter((price) => Number.isFinite(price)); // negatiivsed hinnad kaasa
 
     if (values.length === 0) {
       throw new Error("Nord Pool andmed puuduvad");

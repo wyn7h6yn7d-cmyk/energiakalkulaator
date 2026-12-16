@@ -151,22 +151,23 @@ P_grid   = E_imp / Δt
 
 ### 2.4 Majandus (`computeTimeseriesEconomics`)
 ```
-V_self   = Σ (E_pv,i − E_exp,i)/1000 · p_buy,i         [€]
+V_self   = Σ (E_L,i − E_imp,i)/1000 · p_buy,i         [€]   (välditud ost = otse PV + aku tühjenemine)
+V_soc    = (SOC_end − SOC_0) · η_1 / 1000 · p̄_buy     [€]   (p̄_buy = ajaga kaalutud keskmine ostuhind)
 R_exp    = Σ E_exp,i/1000 · p_exp,i
 months   = T_cov / 8760 · 12
 S_dem    = (P_peak,before − P_peak,after) · c_dem · months     (ainult peak režiim)
-Impact   = V_self + R_exp + S_dem
+Impact   = V_self + V_soc + R_exp + S_dem
 Impact_a = Impact · 8760 / T_cov
 ```
-⚠️ V_self väärtustab akusse laetud energiat laadimise hetke hinnaga ja enne kadusid. Õigem oleks väärtustada vältimatut ostu: Σ (E_L,i − E_imp,i) · p_buy,i. Kontroll (juuni 30 p, 2 MW PV, 1 MWh aku, 100 €/MWh): 6 652 € vs 6 394 €.
+✅ (2026-12-16, K5) Varem oli V_self = Σ (E_pv − E_exp)·p_buy, mis väärtustas akusse laetud energiat laadimise hetke hinnaga ja enne kadusid (kontroll: 6 652 € vs õige 6 394 €). V_soc välistab algse 50 % laetuse „tasuta“ energia.
 ⚠️ P_peak,before arvutatakse brutotarbimisest, P_peak,after võrguostust — vahe sisaldab ka PV mõju.
 ⚠️ Aastaks skaleerimine on lineaarne, hooajalisust ei arvestata.
 
 ### 2.5 Hinnaseeria
 - `priceSeries` puudumisel: p_buy,i = p_buy, p_exp,i = p_exp (konstantne).
-- Hinna-CSV või Elering: `matchPriceSeriesToConsumption` – täpne ajatempel → sama kalendritund (lähim) → lähim ≤ 2 h → keskmine hind.
+- Hinna-CSV või Elering: `matchPriceSeriesToConsumption` – kui tarbimissammu [t, t+Δt) (Δt ≤ 1 h) sisse jääb ≥ 2 hinda, siis nende aritmeetiline keskmine (nt 15-min börsihind tunnisel tarbimisel) → täpne ajatempel → sama kalendritund (lähim) → lähim ≤ 2 h → vormi keskmine hind.
 - Elering: p_buy,i = NPS EE hind (€/MWh, KM-ta, ilma võrgutasude ja marginaalita); p_exp,i = vormi konstantne müügihind.
-- ⚠️ Ajavöönd: vt §5.
+- Ajavöönd: vt §5. Negatiivsed börsihinnad säilitatakse (K4, 2026-12-16).
 - Hinnad **ei mõjuta aku juhtimist**.
 
 ---
@@ -182,7 +183,7 @@ E_annual  = Σ E_i · 8760 / T_cov                                 [kWh/a]
 s_day     = Σ_{08:00 ≤ h < 20:00} E_i / Σ E_i · 100
 ```
 Päevaaken 08–20 on fikseeritud ja ei sõltu aastaajast.
-⚠️ Ajatempli järelliide (`Z`, `+02:00`) parsitakse, aga ignoreeritakse. Suveaja üleminekul tekib 23 h / 25 h ööpäev ja duplikaat-/puuduvad tunnid, mida eraldi ei käsitleta.
+Ajatempel ilma järelliiteta = Eesti kohalik aeg; järelliitega (`Z`, `+02:00`) teisendatakse Tallinna seinakellaks (K7, 2026-12-16). ⚠️ Suveaja üleminekul tekib 23 h / 25 h ööpäev; oktoobris korduv kellaaeg annab kaks sama ajatempliga rida, mida eraldi ei käsitleta.
 
 ---
 
@@ -201,7 +202,7 @@ E_pv,t+1 = E_pv,t · (1 − d)
 NPV     = Σ CF_t,disc − I;   tasuvus = I / CF_1 (lihtne)
 CO₂     = E_self · 0,23 kg/kWh                         (allikata)
 ```
-⚠️ **d, varjutus, g, r läbivad `toRatio()`-t**: väärtus ≤ 1 loetakse suhtarvuks. Vaikimisi d = 0,6 → 60 %/a (vt PROJECT_STATUS.md K1).
+✅ (2026-12-16, K1) d, varjutus, g, r ja omatarbe % teisendatakse `percentToRatio(x) = x/100`. Varem `toRatio()` luges väärtuse ≤ 1 suhtarvuks (d = 0,6 → 60 %/a).
 ⚠️ Tundlikkusanalüüs on lineaarne skaleerimine (±20 %, ±10 %), mitte mudeli uuesti arvutamine.
 
 ### 4.2 Peak shaving (`peak-shaving.ts`)
@@ -229,9 +230,10 @@ NPV = Σ CF_t/(1+r)^t; IRR — poolitusmeetod vahemikus [−0,99; 2,0]; tasuvus 
 |---|---|---|
 | Tarbimis-CSV | `Date.UTC(y,m,d,h,min)` | Eeldatavasti Eesti kohalik aeg (EET/EEST) |
 | Hinna-CSV | sama | sama eeldus |
-| Elering NPS | `ts` (unix s) → `getUTC*` → `Date.UTC(...)` | **UTC** |
+| Elering NPS | `ts` (unix s) → Tallinna seinakell → `Date.UTC(...)` | UTC → teisendatud kohalikuks |
 
-Seega Eleringi hind UTC kell X seotakse tarbimisega kohaliku kella X juures → nihe +2 h (talv) / +3 h (suvi). Kontrollitud: suvel kohalik 12:00 sai 15:00 hinna.
+**Kuni 2026-12-16:** Eleringi hind UTC kell X seoti tarbimisega kohaliku kella X juures → nihe +2 h (talv) / +3 h (suvi).
+**Parandus (K2):** `eleringPointsToPriceRows` teisendab UTC hetke Tallinna seinakellaks (`Intl`, `Europe/Tallinn`) ja päringu vahemik arvutatakse `tallinnNaiveMsToUtcMs` kaudu. Testid: suvi/talv, suveaja üleminekupäevad, Eleringi hind ↔ kohalik tund (`src/lib/time/tallinn.test.ts`).
 
 ---
 
@@ -240,7 +242,7 @@ Seega Eleringi hind UTC kell X seotakse tarbimisega kohaliku kella X juures → 
 | Väide (allikas) | Kood | Hinnang |
 |---|---|---|
 | „Tunni-, 15 min ja ebaühtlase ajasammuga simulatsioon“ (projekti kirjeldus) | Δt naabervahest | ✅ (augud ⚠️) |
-| „Eleringi Eesti elektrihindade kasutamine“ | laetakse, seotakse | ⚠️ ajavööndi nihe, negatiivsed hinnad välja |
+| „Eleringi Eesti elektrihindade kasutamine“ | laetakse, seotakse | ✅ (parandatud 2026-12-16) |
 | „Aku kasuteguri ja DoD arvestamine“ | mõlemas mudelis | ✅ (aastases mudelis lihtsustatult) |
 | „Peak shaving“ | aastane eeldus vs simulatsioon | ⚠️ tulemused vastuolus (K3: 240 kW vs 579 kW) |
 | „Simulatsioon võrdleb nelja stsenaariumi“ | stsenaariumid kasutavad **aastast tabelmudelit** | ⚠️ sõnastus eksitav |

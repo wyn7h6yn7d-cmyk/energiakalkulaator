@@ -36,7 +36,7 @@ npm ci               # sõltuvused
 npm run dev          # arendus, http://localhost:3000
 npm test             # Vitest (unit) — peab olema roheline
 npx tsc --noEmit     # tüübikontroll
-npm run lint         # ESLint (2026-12-16 seisuga 27 viga, vt PROJECT_STATUS.md)
+npm run lint         # ESLint (2026-12-16 seisuga 25 viga, vt PROJECT_STATUS.md; CI-s mitteblokeeriv)
 npm run build        # tootmisbuild — peab läbima
 npm run test:e2e     # Playwright (vajab Chromiumi: npx playwright install chromium)
 ```
@@ -67,6 +67,7 @@ src/
     market/                 Hinna-CSV parser, Elering → hinnaread, hinnaseeria sidumine
     import/, csv/           Kodukalkulaatorite (peak shaving) CSV import — ERALDI parser
     elering.ts              Eleringi NPS klient, ühikuteisendused, KM 24%
+    time/tallinn.ts         Europe/Tallinn ↔ UTC teisendused, CSV ajatempli parser
     weather/, forecast/     Open-Meteo prognoos ja ajalooline päikesekiirgus
     pdf/                    PDF genereerimine
     industrial/demo-data.ts Sünteetilised demo-CSV-d (7 × 24 h, märts 2026)
@@ -80,13 +81,13 @@ tests/e2e/                  Playwright smoke-testid
 
 ```
 CSV (timestamp, consumption_kwh)
-  → parseConsumptionCsv          (naiivne kohalik aeg, ajavöönd ignoreeritakse)
+  → parseConsumptionCsv          (Tallinna seinakell; Z/+hh:mm teisendatakse)
   → summarizeConsumptionProfile  (aastane MWh, päevane osakaal 08–20, tipp kW, intervall)
   → vormiväljad
         ├─ calculateIndustrial / calculateIndustrialScenarios  → PEALKIRJA-KPI-d, tasuvus, 4 stsenaariumi
         └─ simulateIndustrialTimeseries (+ priceSeries)       → ajapõhine paneel, perioodi €
 Hinnad: keskmine (vorm) | hinna-CSV | Elering EE (/api/elering/nps → eleringPointsToPriceRows)
-        → matchPriceSeriesToConsumption (täpne → sama tund → lähim ≤2 h → keskmine)
+        → matchPriceSeriesToConsumption (sammu keskmine → täpne → sama tund → lähim ≤2 h → vormi keskmine)
 ```
 
 Oluline: **pealkirja-KPI-d ja stsenaariumite võrdlus tulevad aastasest (tabel-)mudelist**, mitte ajapõhisest simulatsioonist. Need kaks võivad anda väga erinevaid tulemusi (vt METHODOLOGY.md §6).
@@ -106,11 +107,12 @@ Oluline: **pealkirja-KPI-d ja stsenaariumite võrdlus tulevad aastasest (tabel-)
 ### Ühikud, ajavööndid, ajasammud (kohustuslik kontroll)
 - Sisemine energiaühik ajasammus: **kWh**; aastased summad **MWh**; võimsus **kW**; hinnad tööstusmoodulis **€/MWh** (KM-ta), kodukalkulaatorites **€/kWh**.
 - Muutuja nimi sisaldab ühikut (`...Kwh`, `...Kw`, `...EurPerMwh`, `...Percent`). Järgi seda.
-- **Ära kasuta `toRatio()` uutes arvutustes** — see tõlgendab väärtust ≤ 1 suhtarvuna ja väärtust > 1 protsendina (nt 0,6 % → 60 %). Vt PROJECT_STATUS.md K1.
+- **Ära kasuta `toRatio()`** (deprecated) — see tõlgendab väärtust ≤ 1 suhtarvuna ja > 1 protsendina (nt 0,6 % → 60 %). Protsendisisendi jaoks kasuta `percentToRatio()` (`lib/units.ts`). Vt PROJECT_STATUS.md K1.
 - `normalizeEurPerKwh()` peab väärtust > 3 €/MWh-ks — heuristika, mitte ühikukontroll. Uues koodis anna ühik tüübiga.
-- Tarbimis- ja hinna-CSV ajatemplid on **naiivne kohalik aeg** salvestatud kujul `Date.UTC(...)`. Eleringi API tagastab **UTC unix-sekundid**. Neid ei tohi omavahel otse siduda ilma Europe/Tallinn teisenduseta (praegu on see viga, vt PROJECT_STATUS.md K2).
+- Tööstusmooduli ajatemplid on **Tallinna seinakell** salvestatud kujul `Date.UTC(...)` („naiivne kohalik aeg“). Eleringi API tagastab **UTC unix-sekundid**. Teisenda alati `src/lib/time/tallinn.ts` kaudu (`utcMsToTallinnParts`, `tallinnNaiveMsToUtcMs`, `parseCsvTimestampToTallinn`); ära kasuta `getUTCHours()` Eleringi aegade jaoks.
 - Sammu kestus = järgmise ajatempli vahe; andmeaugud muudavad eelmise rea kestust. Arvesta sellega.
-- Eesti börsihind on alates 2025. a sügisest 15-minutilise resolutsiooniga; tunnipõhise tarbimisega sidumisel kasuta tunni keskmist, mitte ühte veerandtundi.
+- Eesti börsihind on alates 2025. a sügisest 15-minutilise resolutsiooniga; `matchPriceSeriesToConsumption` keskmistab tarbimissammu sisse jäävad hinnad (aken ≤ 1 h).
+- Börsihind võib olla **negatiivne** — ära filtreeri negatiivseid hindu välja.
 
 ### Akadeemilised reeglid (Projekt 2 / magistritöö)
 - Mudelid peavad olema läbipaistvad, kontrollitavad ja reprodutseeritavad.
